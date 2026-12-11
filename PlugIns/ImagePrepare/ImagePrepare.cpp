@@ -44,8 +44,7 @@ CImagePrepareApp::CImagePrepareApp()
 // The one and only CImagePrepareApp object
 CImagePrepareApp theApp;
 
-// extern "C" __declspec(dllimport): import functions from TraceFeature.dll in C linkage
-DLL_INP void InitFeatureBuffer(BUF_STRUCT* pBS);
+// Import feature-vector initialization from TraceFeature.dll.
 DLL_INP void InitFeatureVector(FeatureVector* pThis);
 
 char sInfo[] = "Plugin1-ImagePrepare: frame capture, copy, and downsample";
@@ -83,6 +82,24 @@ DLL_EXP int ON_PLUGINCTRL(int nMode, void* pParameter)
 {
 	AFX_MANAGE_STATE(AfxGetStaticModuleState());
 	return 0;
+}
+
+// Partition FeaProcBuf exactly as the original TraceFeature initialization did.
+static const int MAX_RH = 256;
+static aPOINT* pLineSumC[2] = {NULL, NULL};
+static aPOINT* pLineSumD[2][2] = {{NULL, NULL}, {NULL, NULL}};
+static aBYTE* featureBufferCursor = NULL;
+
+static void InitFeatureBuffer(BUF_STRUCT* pBS)
+{
+	featureBufferCursor = pBS->pOtherVars->FeaProcBuf;
+	pLineSumC[0] = (aPOINT*)featureBufferCursor;
+	pLineSumC[1] = pLineSumC[0] + MAX_RH;
+	pLineSumD[0][0] = pLineSumC[1] + MAX_RH;
+	pLineSumD[0][1] = pLineSumD[0][0] + MAX_RH;
+	pLineSumD[1][0] = pLineSumD[0][1] + MAX_RH;
+	pLineSumD[1][1] = pLineSumD[1][0] + MAX_RH;
+	featureBufferCursor = (aBYTE*)(pLineSumD[1][1] + MAX_RH);
 }
 
 // Initialize a TRACE_OBJECT tracking structure to its default state
@@ -165,23 +182,23 @@ DLL_EXP void ON_PLUGINRUN(int w, int h, BYTE* pYBits, BYTE* pUBits, BYTE* pVBits
 			pBS->pOtherVars->byHistMap_V[i] = (i >= V_MIN && i <= V_MAX) ? 1 : 0;
 		}
 
-		// 5. Initialize nose, left eye, right eye tracking objects (manual table 5.3)
+		// 5. Initialize the workspace and tracking objects (manual table 5.3)
 		InitTraceObject(&pBS->pOtherVars->objNose,          "Nose");
 		InitTraceObject(&pBS->pOtherVars->objLefteye,       "LEye");
 		InitTraceObject(&pBS->pOtherVars->objRighteye,      "REye");
 		InitTraceObject(&pBS->pOtherVars->objLefteyeClose,  "LClose");
 		InitTraceObject(&pBS->pOtherVars->objRighteyeClose, "RClose");
 
-		// 6. Initialize global feature-processing buffer in TraceFeature.dll
+		// 6. Initialize the feature-processing workspace in the shared buffer.
 		InitFeatureBuffer(pBS);
 
 		// 7. Remaining space after fixed regions is the dynamic heap (manual formula 5.8)
 		pBS->max_allocSize = w*h*17/16 - (int)sizeof(BUF_STRUCT) - (int)sizeof(OTHER_VARS);
 
-		// 8. Initialize heap allocator (sets up pBS pointer inside ImageProc.lib)
+		// 7. Initialize heap allocator (sets up pBS pointer inside ImageProc.dll)
 		myHeapAllocInit(pBS);
 
-		// 9. Clear initialization flag -- must be the very last step
+		// 8. Clear initialization flag -- must be the very last step
 		pBS->bNotInited = false;
 
 		ShowDebugMessage("ImagePrepare init OK: W=%d H=%d heap=%d bytes", w, h, pBS->max_allocSize);
@@ -202,14 +219,14 @@ DLL_EXP void ON_PLUGINRUN(int w, int h, BYTE* pYBits, BYTE* pUBits, BYTE* pVBits
 
 	// Downsample to clrBmp_1d8 (1/2W x 1/4H, YUV422 planar)
 	// Y: (w, h) -> (w/2, h/4)
-	ReSample(pBS->colorBmp,            w,   h, w/2, h/4, false, pBS->clrBmp_1d8);
+	ReSample(pBS->colorBmp,            w,   h, w/2, h/4, pBS->clrBmp_1d8);
 	// U: (w/2, h) -> (w/4, h/4)
-	ReSample(pBS->colorBmp + w*h,      w/2, h, w/4, h/4, false, pBS->clrBmp_1d8 + (w/2)*(h/4));
+	ReSample(pBS->colorBmp + w*h,      w/2, h, w/4, h/4,pBS->clrBmp_1d8 + (w/2)*(h/4));
 	// V: (w/2, h) -> (w/4, h/4)
-	ReSample(pBS->colorBmp + w*h*3/2,  w/2, h, w/4, h/4, false, pBS->clrBmp_1d8 + (w/2)*(h/4) + (w/4)*(h/4));
+	ReSample(pBS->colorBmp + w*h*3/2,  w/2, h, w/4, h/4,pBS->clrBmp_1d8 + (w/2)*(h/4) + (w/4)*(h/4));
 
 	// Downsample to grayBmp_1d16 (1/4W x 1/4H, grayscale Y channel only)
-	ReSample(pBS->grayBmp, w, h, w/4, h/4, false,  pBS->grayBmp_1d16);
+	ReSample(pBS->grayBmp, w, h, w/4, h/4, pBS->grayBmp_1d16);
 
 	// Debug display: copy downsampled results back into pYBits so they appear on screen.
 	// Only runs when ImagePrepare is the last active plugin (others disabled).

@@ -370,60 +370,54 @@ static aBYTE uf_find(aBYTE* parent, aBYTE x)
     return x;
 }
 
-/*******************************************************************/
-// 2D minimum filter (binary erosion): each pixel becomes the minimum
-// value in its SW x SW neighborhood. In-place; uses temp heap buffer.
-/*******************************************************************/
-DLL_EXP void Minimum_2D(aBYTE* lpImage, int Width, int Height, int SW)
+// A rectangular min/max filter separates into horizontal and vertical passes.
+// Keep the original clipped borders and symmetric radius (even SW included).
+template <bool TakeMinimum>
+static void FilterExtremum2D(aBYTE* image, int width, int height, int SW)
 {
-    if (SW <= 1) return;
-    int HW = SW / 2;
-    aBYTE* temp = myHeapAlloc(Width * Height);
-    for (int y = 0; y < Height; y++) {
-        for (int x = 0; x < Width; x++) {
-            aBYTE minVal = 255;
-            int y0 = y - HW; if (y0 < 0) y0 = 0;
-            int y1 = y + HW; if (y1 >= Height) y1 = Height - 1;
-            int x0 = x - HW; if (x0 < 0) x0 = 0;
-            int x1 = x + HW; if (x1 >= Width)  x1 = Width  - 1;
-            for (int ny = y0; ny <= y1; ny++)
-                for (int nx = x0; nx <= x1; nx++) {
-                    aBYTE v = lpImage[ny * Width + nx];
-                    if (v < minVal) minVal = v;
-                }
-            temp[y * Width + x] = minVal;
+    if (SW <= 1 || width <= 0 || height <= 0) return;
+    const int radius = SW / 2;
+    aBYTE* horizontal = myHeapAlloc(width * height);
+
+    // Read the original image and store the horizontal extrema.
+    for (int y = 0; y < height; y++) {
+        const aBYTE* row = image + y * width;
+        for (int x = 0; x < width; x++) {
+            int x0 = x - radius; if (x0 < 0) x0 = 0;
+            int x1 = x + radius; if (x1 >= width) x1 = width - 1;
+            aBYTE value = row[x0];
+            for (int nx = x0 + 1; nx <= x1; nx++) {
+                aBYTE v = row[nx];
+                if (TakeMinimum ? v < value : v > value) value = v;
+            }
+            horizontal[y * width + x] = value;
         }
     }
-    memcpy(lpImage, temp, Width * Height);
-    myHeapFree(temp);
+
+    // Read only the intermediate image, so the final pass can write in place.
+    for (int y = 0; y < height; y++) {
+        int y0 = y - radius; if (y0 < 0) y0 = 0;
+        int y1 = y + radius; if (y1 >= height) y1 = height - 1;
+        for (int x = 0; x < width; x++) {
+            aBYTE value = horizontal[y0 * width + x];
+            for (int ny = y0 + 1; ny <= y1; ny++) {
+                aBYTE v = horizontal[ny * width + x];
+                if (TakeMinimum ? v < value : v > value) value = v;
+            }
+            image[y * width + x] = value;
+        }
+    }
+    myHeapFree(horizontal);
 }
 
-/*******************************************************************/
-// 2D maximum filter (binary dilation): each pixel becomes the maximum
-// value in its SW x SW neighborhood. In-place; uses temp heap buffer.
-/*******************************************************************/
+DLL_EXP void Minimum_2D(aBYTE* lpImage, int Width, int Height, int SW)
+{
+    FilterExtremum2D<true>(lpImage, Width, Height, SW);
+}
+
 DLL_EXP void Maximum_2D(aBYTE* lpImage, int Width, int Height, int SW)
 {
-    if (SW <= 1) return;
-    int HW = SW / 2;
-    aBYTE* temp = myHeapAlloc(Width * Height);
-    for (int y = 0; y < Height; y++) {
-        for (int x = 0; x < Width; x++) {
-            aBYTE maxVal = 0;
-            int y0 = y - HW; if (y0 < 0) y0 = 0;
-            int y1 = y + HW; if (y1 >= Height) y1 = Height - 1;
-            int x0 = x - HW; if (x0 < 0) x0 = 0;
-            int x1 = x + HW; if (x1 >= Width)  x1 = Width  - 1;
-            for (int ny = y0; ny <= y1; ny++)
-                for (int nx = x0; nx <= x1; nx++) {
-                    aBYTE v = lpImage[ny * Width + nx];
-                    if (v > maxVal) maxVal = v;
-                }
-            temp[y * Width + x] = maxVal;
-        }
-    }
-    memcpy(lpImage, temp, Width * Height);
-    myHeapFree(temp);
+    FilterExtremum2D<false>(lpImage, Width, Height, SW);
 }
 
 /*******************************************************************/
@@ -512,16 +506,14 @@ DLL_EXP bool GetEspGrayRect(aBYTE* ThisImage, int W, int H, aBYTE gray, aRect* p
 
 /*******************************************************************/
 // Resample ThisImage (Width x Height) to (newWidth x newHeight).
-// InsMode=true: bilinear interpolation; false: nearest-neighbor.
-// bGray=true: Y channel only; false: full YUV422 color.
+// nearest-neighbor.
+// Y channel only
 /*******************************************************************/
 DLL_EXP bool ReSample(aBYTE* ThisImage,int Width,int Height,
 					  int newWidth,int newHeight,
-					  bool InsMode,
 					  aBYTE *result
 					  )
-{
-    int *HSampleTable;
+{    int *HSampleTable;
     int *VSampleTable;
     int i,j;
     float rsWRatio = float(Width)/float(newWidth);
@@ -532,51 +524,29 @@ DLL_EXP bool ReSample(aBYTE* ThisImage,int Width,int Height,
     if( (Width==newWidth) && (Height==newHeight) )
         return true;
 	ASSERT(result);
-    if( !InsMode )
-	{   // nearest-neighbor downsampling
-        HSampleTable = (int*)myHeapAlloc(newWidth*sizeof(int));
-       	VSampleTable = (int*)myHeapAlloc(newHeight*sizeof(int));
-        // build horizontal sample index table
-		for(i=0;i<newWidth;i++)
-		{ HSampleTable[i] = int(float(i)*rsWRatio);
-          if( HSampleTable[i]>Width-1 ) HSampleTable[i] = Width-1;
-		}
-        // build vertical sample index table
-        for(i=0;i<newHeight;i++)
-		{   VSampleTable[i] = int(float(i)*rsHRatio);
-            if( VSampleTable[i]>Height-1 ) VSampleTable[i] = Height-1;
-        }
-		//Y channel
-        lpDes = result;
-        lpSrc = ThisImage;
-        for(j=0;j<newHeight;j++)
-		{   lpLineSrc = lpSrc+VSampleTable[j]*Width;
-            lpLineDes = lpDes+j*newWidth;
-            for(i=0;i<newWidth;i++) lpLineDes[i] = lpLineSrc[HSampleTable[i]];
-        }
-		//U channel
-        lpDes += newWidth*newHeight;
-        lpSrc += Width*Height;
-        for(j=0;j<newHeight;j++)
-		{   lpLineSrc = lpSrc+VSampleTable[j]*Width/2;
-            lpLineDes = lpDes+j*newWidth/2;
-            for(i=0;i<newWidth/2;i++) lpLineDes[i] = lpLineSrc[HSampleTable[i*2]/2];
-        }
-		//V channel
-        lpDes += newWidth*newHeight/2;
-        lpSrc += Width*Height/2;
-        for(j=0;j<newHeight;j++)
-		{   lpLineSrc = lpSrc+VSampleTable[j]*Width/2;
-            lpLineDes = lpDes+j*newWidth/2;
-            for(i=0;i<newWidth/2;i++) lpLineDes[i] = lpLineSrc[HSampleTable[i*2]/2];
-        }
-        myHeapFree((aBYTE*)VSampleTable);
-        myHeapFree((aBYTE*)HSampleTable);
+	// nearest-neighbor downsampling
+    HSampleTable = (int*)myHeapAlloc(newWidth*sizeof(int));
+    VSampleTable = (int*)myHeapAlloc(newHeight*sizeof(int));
+    // build horizontal sample index table
+    for(i=0;i<newWidth;i++)
+    {   HSampleTable[i] = int(float(i)*rsWRatio);
+        if( HSampleTable[i]>Width-1 ) HSampleTable[i] = Width-1;
     }
-    else
-	{   
-		ColorLinearIns(ThisImage,Width,Height,newWidth,newHeight,result);
+    // build vertical sample index table
+    for(i=0;i<newHeight;i++)
+    {   VSampleTable[i] = int(float(i)*rsHRatio);
+        if( VSampleTable[i]>Height-1 ) VSampleTable[i] = Height-1;
     }
-    return true;
+    //Y channel
+    lpDes = result;
+    lpSrc = ThisImage;
+    for(j=0;j<newHeight;j++)
+    {   lpLineSrc = lpSrc+VSampleTable[j]*Width;
+        lpLineDes = lpDes+j*newWidth;
+        for(i=0;i<newWidth;i++) lpLineDes[i] = lpLineSrc[HSampleTable[i]];
+    }
+    myHeapFree((aBYTE*)VSampleTable);
+    myHeapFree((aBYTE*)HSampleTable);
+
+    return true; 
 }
-    

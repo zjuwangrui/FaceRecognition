@@ -244,9 +244,10 @@ DLL_EXP void ON_PLUGINRUN(int w, int h, BYTE* pYBits, BYTE* pUBits, BYTE* pVBits
 
 	// Allocate temporary binary images from the dynamic heap. The two snapshots
 	// preserve intermediate stages for the last-plugin diagnostic display.
-	aBYTE* tempImage = myHeapAlloc(tw * th);
-	aBYTE* rawMask = myHeapAlloc(tw * th);
-	aBYTE* morphologyMask = myHeapAlloc(tw * th);
+	aBYTE* tempImage = myHeapAlloc(tw * th);//每次计算后的结果都会暂时保存在tempImage
+	aBYTE* rawMask = myHeapAlloc(tw * th);//肤色检测后结果
+	aBYTE* morphologyMask = myHeapAlloc(tw * th);//形态学处理后结果
+
 	if (!tempImage || !rawMask || !morphologyMask)
 	{
 		ShowDebugMessage("FaceLocator: myHeapAlloc failed, heap exhausted");
@@ -255,7 +256,7 @@ DLL_EXP void ON_PLUGINRUN(int w, int h, BYTE* pYBits, BYTE* pUBits, BYTE* pVBits
 		if (tempImage) myHeapFree(tempImage);
 		return;
 	}
-
+	
 	// ---- Step 2: Skin color modeling ----------------------------------------
 	// clrBmp_1d8 layout (YUV422 planar at 1/2W x 1/4H):
 	//   Y : (w/2)*(h/4) bytes starting at clrBmp_1d8
@@ -298,7 +299,7 @@ DLL_EXP void ON_PLUGINRUN(int w, int h, BYTE* pYBits, BYTE* pUBits, BYTE* pVBits
 	Dilate(tempImage, tw, th, 3);
 	// Use a small 3x3 closing so nearby background regions are not bridged
 	// into the face candidate at this already-downsampled resolution.
-	Dilate(tempImage, tw, th, 7);
+	Dilate(tempImage, tw, th, 7);//
 	Erode(tempImage, tw, th, 7);
 	memcpy(morphologyMask, tempImage, tw * th);
 
@@ -366,6 +367,7 @@ DLL_EXP void ON_PLUGINRUN(int w, int h, BYTE* pYBits, BYTE* pUBits, BYTE* pVBits
 		return;
 	}
 
+	
 	// ---- Shoulder exclusion -------------------------------------------------
 	// Keep rows below the widest upper-face row inside the face channel. This
 	// removes a shoulder connected on only one side without requiring a 1.5x
@@ -415,6 +417,8 @@ DLL_EXP void ON_PLUGINRUN(int w, int h, BYTE* pYBits, BYTE* pUBits, BYTE* pVBits
 		}
 	}
 
+	
+
 	// ---- Step 7: Store results in pBS ---------------------------------------
 	// tempImage is tw x th (1/4W x 1/4H).
 	// clrBmp_1d8 Y channel is (w/2) x (h/4) = 2*tw x th.
@@ -431,7 +435,7 @@ DLL_EXP void ON_PLUGINRUN(int w, int h, BYTE* pYBits, BYTE* pUBits, BYTE* pVBits
 	// Upscale tempImage (tw x th) horizontally x2 into clrBmp_1d8 Y channel (2*tw x th).
 	// This overwrites the Y channel, which is intentional and allowed.
 	// U and V channels are untouched.
-	ReSample(tempImage, tw, th, w / 2, h / 4, false, pBS->clrBmp_1d8);
+	ReSample(tempImage, tw, th, w / 2, h / 4,pBS->clrBmp_1d8);
 
 	// ---- Step 9: Draw face bounding box on full-resolution display ----------
 	// rcnFace is in clrBmp_1d8 space (w/2 x h/4).

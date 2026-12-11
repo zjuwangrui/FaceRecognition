@@ -61,28 +61,6 @@ CTraceFeatureApp::CTraceFeatureApp()
 CTraceFeatureApp theApp;
 #define ByteToVectorDouble(a) ((int)(a))/255.0
 #define WordToVectorDouble(a) ((int)(a))/65535.0
-#define MAX_RH	256			//�������ƥ��������Χ�ĸ߶�
-aBYTE* pBuffer;//256*4*8=8196�ֽڵĻ���������
-//pLineSumC��pLineSumD��Ϊ�˿�������һ����������õģ������뿴InitFromImageCols������˵��
-aPOINT* pLineSumC[2]={NULL,NULL};
-aPOINT* pLineSumD[2][2]={{NULL,NULL},{NULL,NULL}};
-/*******************************************************************/
-//��ʼ��ȫ��ָ����� pLineSumC��pLineSumD
-/*******************************************************************/
-DLL_EXP void InitFeatureBuffer(BUF_STRUCT* pBS)
-{
-	pBuffer = (aBYTE*)pBS->pOtherVars->FeaProcBuf;
-	pLineSumC[0] = (aPOINT*)pBuffer;
-	pLineSumC[1] = pLineSumC[0]+MAX_RH;
-	pLineSumD[0][0] = pLineSumC[1]+MAX_RH;
-	pLineSumD[0][1] = pLineSumD[0][0]+MAX_RH;
-	pLineSumD[1][0] = pLineSumD[0][1]+MAX_RH;
-	pLineSumD[1][1] = pLineSumD[1][0]+MAX_RH;
-	//����ռ��MAX_RH*6*8�ֽ�=12K bytes,ʣ��4K bytes
-	pBuffer = (aBYTE*)(pLineSumD[1][1]+MAX_RH);
-}
-/*******************************************************************/
-//��ʼ�������������������Ϊ������ṹ����
 /*******************************************************************/
 // Feature-vector extraction, comparison and update helpers
 /*******************************************************************/

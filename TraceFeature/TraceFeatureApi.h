@@ -9,7 +9,6 @@
 #define TRACEFEATURE_API DLL_INP
 #endif
 
-TRACEFEATURE_API void InitFeatureBuffer(BUF_STRUCT* pBS);
 TRACEFEATURE_API void InitFeatureVector(FeatureVector* pThis);
 TRACEFEATURE_API bool ExtractFeatureFromImage(FeatureVector* pFV, const aBYTE* pImageBits,
 	int nLineW, int nH, aRect rcSample);

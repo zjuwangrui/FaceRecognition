@@ -35,7 +35,7 @@ extern "C" {
 	DLL_IMP int RegionMark(aBYTE  * BinImage,int Width,int Height);
 	DLL_IMP bool GetEspGrayRect(aBYTE* ThisImage,int W,int H, aBYTE gray, aRect *p_rcnRect,int* p_graySum);
 	DLL_IMP void CopyToRect(aBYTE* ThisImage,aBYTE* anDIBitmap,int W,int H,int DestW,int DestH,int nvLeft,int nvTop,bool bGray);
-	DLL_IMP bool ReSample(aBYTE* ThisImage,int Width,int Height,int newWidth,int newHeight,bool InsMode,aBYTE *result);
+	DLL_IMP bool ReSample(aBYTE* ThisImage,int Width,int Height,int newWidth,int newHeight,aBYTE *result);
 	DLL_IMP void DrawHLine(aBYTE* ThisImage,int W,int H,int nvSX,int nvEX,int nvY,COLORREF Color,bool bGray);
 	DLL_IMP void DrawVLine(aBYTE* ThisImage,int W,int H,int nvX,int nvSY,int nvEY,COLORREF Color,bool bGray);
 	DLL_IMP void DrawRectangle(aBYTE* ThisImage,int W,int H,aRect rc,COLORREF Color,bool bGray);
